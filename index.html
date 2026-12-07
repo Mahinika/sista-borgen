@@ -10,19 +10,43 @@
     margin: 0; padding: 0; height: 100%; overflow: hidden;
     background: #0d0a07;
     font-family: 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif;
-    touch-action: none;
+    touch-action: manipulation;
     user-select: none; -webkit-user-select: none;
     display: flex; align-items: center; justify-content: center;
   }
   #app {
     position: relative;
-    width: min(100vw, 60dvh);
-    height: min(166.67vw, 100dvh);
-    max-width: 100vw; max-height: 100dvh;
+    /* The vh/vw values keep API 26 WebViews usable; dvh is a safer override
+       on browsers that understand dynamic viewport units. */
+    width: min(100vw, 60vh);
+    height: min(166.67vw, 100vh);
+    max-width: 100vw; max-height: 100vh;
     overflow: hidden;
     background: #1a140e;
   }
-  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  @supports (height: 100dvh) {
+    #app {
+      width: min(100vw, 60dvh);
+      height: min(166.67vw, 100dvh);
+      max-height: 100dvh;
+    }
+  }
+  canvas {
+    position: absolute; inset: 0; width: 100%; height: 100%; display: block;
+    touch-action: none;
+  }
+  canvas:focus-visible, button:focus-visible {
+    outline: 3px solid #9adcff;
+    outline-offset: 2px;
+  }
+  .storage-notice {
+    position: absolute; left: 12px; right: 12px; bottom: 70px; z-index: 30;
+    padding: 7px 10px; border: 1px solid #a87832; border-radius: 7px;
+    background: rgba(35, 21, 8, .94); color: #f5d477;
+    font-size: 11px; line-height: 1.3; text-align: center;
+    pointer-events: none;
+  }
+  .screen, #metaList { touch-action: pan-y; }
 
   /* ---------- HUD ---------- */
   #hud {
@@ -60,7 +84,8 @@
   #shop {
     position: absolute; bottom: 0; left: 0; right: 0; z-index: 5;
     display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px;
-    padding: 6px 5px calc(8px + env(safe-area-inset-bottom));
+    padding: 6px 5px 8px;
+    padding-bottom: calc(8px + env(safe-area-inset-bottom));
     background: linear-gradient(0deg, rgba(8,6,3,.95) 60%, rgba(8,6,3,.6) 90%, transparent 100%);
   }
   .upg {
@@ -133,8 +158,11 @@
   #metaList {
     display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
     width: 100%; max-width: 440px;
-    max-height: 44dvh; overflow-y: auto; padding: 2px;
+    max-height: 44vh; overflow-y: auto; padding: 2px;
     -webkit-overflow-scrolling: touch;
+  }
+  @supports (height: 100dvh) {
+    #metaList { max-height: 44dvh; }
   }
   .mi {
     background: rgba(0,0,0,.42); border: 1px solid #4a3a22;
@@ -170,10 +198,11 @@
     color: #f0e2c4; border-color: #3a2a15; box-shadow: 0 3px 0 #2a1d0f;
   }
 </style>
+<script src="game-logic.js"></script>
 </head>
 <body>
 <div id="app">
-  <canvas id="game"></canvas>
+  <canvas id="game" tabindex="0" role="img" aria-label="Spelplan: tryck på orkar för att skjuta en pil"></canvas>
 
   <div id="hud" class="hidden">
     <div class="hudrow">
@@ -189,12 +218,16 @@
   </div>
 
   <div id="shop" class="hidden"></div>
+  <div id="storageNotice" class="storage-notice hidden" role="status">
+    Framsteg kan inte sparas på den här sidan. Kör spelet via en webbserver eller installera Android-appen.
+  </div>
 
   <div id="menu" class="screen">
     <h1>SISTA<br>BORGEN</h1>
     <p class="tag">Orkhärden stormar din borg. Överlev så länge du kan.</p>
     <div class="how">
       👉 Tryck på orkar för att skjuta pilar<br>
+      ⌨️ Tryck på mellanslag eller Enter för att skjuta på närmaste ork<br>
       🛡️ Köp uppgraderingar med guld under striden<br>
       💀 Efter nederlaget bygger du upp försvaret permanent med borgstenar
     </div>
@@ -224,30 +257,39 @@
    borgstenar som köper permanenta försvarsuppgraderingar.
    ========================================================= */
 
-// ---------- Persistens (localStorage med minnesfallback) ----------
+// ---------- Persistens (localStorage med synlig minnesfallback) ----------
 const mem = {};
+let storageDurable = true;
 const store = {
-  get(k) { try { return localStorage.getItem(k); } catch (e) { return mem[k] ?? null; } },
-  set(k, v) { try { localStorage.setItem(k, v); } catch (e) { mem[k] = v; } }
+  get(k) {
+    try {
+      return localStorage.getItem(k);
+    } catch (e) {
+      storageDurable = false;
+      return mem[k] ?? null;
+    }
+  },
+  set(k, v) {
+    try {
+      localStorage.setItem(k, v);
+    } catch (e) {
+      storageDurable = false;
+      mem[k] = v;
+    }
+  },
+  isDurable() { return storageDurable; }
 };
 const META_KEY = 'sb_meta_v1';
 
-let meta = { stones: 0, best: 0, lvls: {} };
+let meta = SistaBorgenLogic.defaultMeta();
 (function loadMeta() {
-  try {
-    const raw = store.get(META_KEY);
-    if (raw) {
-      const p = JSON.parse(raw);
-      meta = {
-        stones: p.stones | 0,
-        best: +p.best || 0,
-        lvls: (p.lvls && typeof p.lvls === 'object') ? p.lvls : {}
-      };
-    }
-  } catch (e) { /* kör vidare med standard */ }
+  meta = SistaBorgenLogic.parseMeta(store.get(META_KEY));
 })();
-function saveMeta() { try { store.set(META_KEY, JSON.stringify(meta)); } catch (e) {} }
-function mLvl(id) { return meta.lvls[id] || 0; }
+function saveMeta() {
+  store.set(META_KEY, SistaBorgenLogic.serializeMeta(meta));
+  updateStorageNotice();
+}
+function mLvl(id) { return SistaBorgenLogic.metaLevel(meta, id); }
 
 // ---------- Canvas ----------
 const W = 480, H = 800;
@@ -264,6 +306,11 @@ const el = id => document.getElementById(id);
 const hud = el('hud'), shopEl = el('shop'), menuEl = el('menu'), overEl = el('over');
 const lblTime = el('lblTime'), lblWave = el('lblWave'), lblGold = el('lblGold'),
       lblStones = el('lblStones'), hpFill = el('hpFill'), lblHp = el('lblHp');
+const storageNotice = el('storageNotice');
+function updateStorageNotice() {
+  storageNotice.classList.toggle('hidden', store.isDurable());
+}
+updateStorageNotice();
 
 // ---------- Ljud ----------
 let actx = null, audioOk = false;
@@ -291,38 +338,19 @@ function unlockAudio() {
 }
 
 // ---------- Uppgraderingsdefinitioner ----------
-const RUN_UPS = [
-  { id: 'dmg',   n: 'Pilskada',      c: l => Math.ceil(15 * Math.pow(1.22, l)), max: 30 },
-  { id: 'rate',  n: 'Båghastighet',  c: l => Math.ceil(30 * Math.pow(1.28, l)), max: 15 },
-  { id: 'multi', n: 'Dubbelpilar',   c: l => Math.ceil(80 * Math.pow(1.90, l)), max: 3 },
-  { id: 'wall',  n: 'Murverk',       c: l => Math.ceil(35 * Math.pow(1.30, l)), max: 25 },
-  { id: 'gold',  n: 'Guldämbete',    c: l => Math.ceil(40 * Math.pow(1.33, l)), max: 15 }
-];
-
-const META_UPS = [
-  { id: 'm_wall',  n: 'Tjockare mur',        d: '+150 murpoäng',            c: l => Math.ceil(5 * Math.pow(1.65, l)),  max: 25 },
-  { id: 'm_regen', n: 'Snabb reparation',    d: '+0,6 muråterställning/s',  c: l => Math.ceil(4 * Math.pow(1.60, l)),  max: 25 },
-  { id: 'm_dmg',   n: 'Erfarna bågskytter',  d: '+2 permanent pils skada',  c: l => Math.ceil(6 * Math.pow(1.75, l)),  max: 20 },
-  { id: 'm_rate',  n: 'Tränade händer',      d: '6 % snabbare skott',       c: l => Math.ceil(6 * Math.pow(1.75, l)),  max: 20 },
-  { id: 'm_gold',  n: 'Skatteindrivare',     d: '+10 % guld',               c: l => Math.ceil(5 * Math.pow(1.60, l)),  max: 20 },
-  { id: 'm_start', n: 'Krigskassa',          d: '+30 startguld',            c: l => Math.ceil(4 * Math.pow(1.55, l)),  max: 20 },
-  { id: 'u_cat',   n: 'Katapult',            d: 'Låser upp: sten slår ner var 6:e sekund', c: () => 25, max: 1 },
-  { id: 'u_mage',  n: 'Eldmagiker',          d: 'Låser upp: eldblixt var 9:e sekund',      c: () => 40, max: 1 }
-];
+const RUN_UPS = SistaBorgenLogic.RUN_UPS;
+const META_UPS = SistaBorgenLogic.META_UPS;
 
 // ---------- Speletillstånd ----------
 let state = 'menu'; // 'menu' | 'playing' | 'over'
 let run = null;
 let orcs = [], arrows = [], parts = [], floats = [], bolts = [];
 
-function maxWall() { return 300 + 130 * run.lvls.wall + 150 * mLvl('m_wall'); }
-function arrowDmg() { return 4 + 2 * run.lvls.dmg + 2 * mLvl('m_dmg'); }
-function fireInterval() {
-  const v = 0.95 * Math.pow(0.92, run.lvls.rate) * Math.pow(0.94, mLvl('m_rate'));
-  return Math.max(0.22, v);
-}
-function goldMult() { return (1 + 0.15 * run.lvls.gold) * (1 + 0.10 * mLvl('m_gold')); }
-function wallRegen() { return 1.5 + 0.6 * mLvl('m_regen'); }
+function maxWall() { return SistaBorgenLogic.maxWall(run, meta); }
+function arrowDmg() { return SistaBorgenLogic.arrowDamage(run, meta); }
+function fireInterval() { return SistaBorgenLogic.fireInterval(run, meta); }
+function goldMult() { return SistaBorgenLogic.goldMultiplier(run, meta); }
+function wallRegen() { return SistaBorgenLogic.wallRegen(meta); }
 
 function resetRun() {
   run = {
@@ -464,6 +492,7 @@ function startRun() {
   hud.classList.remove('hidden');
   shopEl.classList.remove('hidden');
   updateHUD(true);
+  canvas.focus();
 }
 
 function showMenu() {
@@ -479,8 +508,8 @@ function showMenu() {
 
 function die() {
   state = 'over';
-  const wave = Math.floor(run.t / 20) + 1;
-  const stones = wave + 2 * run.bosses;
+  const wave = SistaBorgenLogic.waveAt(run.t);
+  const stones = SistaBorgenLogic.stonesEarned(run.t, run.bosses);
   meta.stones += stones;
   if (run.t > meta.best) meta.best = run.t;
   saveMeta();
@@ -969,8 +998,21 @@ function evtPos(e) {
 canvas.addEventListener('pointerdown', e => {
   e.preventDefault();
   if (state !== 'playing') return;
+  canvas.focus();
   const p = evtPos(e);
   shootAtPoint(p.x, p.y);
+});
+
+document.addEventListener('keydown', e => {
+  if (state !== 'playing' || (e.key !== ' ' && e.key !== 'Enter')) return;
+  if (e.target !== canvas && e.target !== document.body) return;
+  e.preventDefault();
+  if (run.tapCd > 0) return;
+  const target = orcs.filter(o => o.hp > 0).sort((a, b) => a.x - b.x)[0];
+  if (target) {
+    fireAt(target);
+    run.tapCd = 0.28;
+  }
 });
 
 el('btnStart').addEventListener('click', startRun);

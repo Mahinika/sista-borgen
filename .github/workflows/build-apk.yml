@@ -1,61 +1,190 @@
-name: Bygg APK
+name: Build and verify APK
 
 on:
   push:
     branches: [ main ]
     tags: [ 'v*' ]
+  pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+env:
+  ANDROID_API_LEVEL: '34'
+  ANDROID_BUILD_TOOLS: '34.0.0'
 
 jobs:
-  build:
+  verify:
+    name: Verify source and debug APK
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
-      - name: Checka ut koden
-        uses: actions/checkout@v4
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - name: Sätt upp JDK 17
-        uses: actions/setup-java@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Sätt upp Gradle (caching)
-        uses: gradle/actions/setup-gradle@v3
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@d9c87d481d55275bb5441eef3fe0e46805f9ef70 # v3.5.0
 
-      - name: Installera Android SDK-komponenter
+      - name: Install Android SDK components
+        shell: bash
         run: |
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          if [ ! -x "$SDKMANAGER" ]; then
-            SDKMANAGER="$(find "$ANDROID_HOME" -name sdkmanager -type f 2>/dev/null | head -n1)"
+          set -euo pipefail
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$sdk_root"
+          sdkmanager="$sdk_root/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$sdkmanager" ]]; then
+            sdkmanager="$(find "$sdk_root" -type f -name sdkmanager -perm -111 -print -quit 2>/dev/null)"
           fi
-          echo "Använder sdkmanager: $SDKMANAGER"
-          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-          "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0"
+          test -x "$sdkmanager"
+          echo "Using sdkmanager at $sdkmanager"
+          set +e
+          yes | "$sdkmanager" --licenses >/dev/null 2>&1
+          license_status=${PIPESTATUS[1]}
+          set -e
+          test "$license_status" -eq 0
+          "$sdkmanager" "platforms;android-${ANDROID_API_LEVEL}" "build-tools;${ANDROID_BUILD_TOOLS}"
 
-      - name: Bygg debug-APK
+      - name: Check JavaScript and run tests
+        run: |
+          node --check game-logic.js
+          python3 tools/check_embedded_js.py index.html
+          node --test
+
+      - name: Build and lint debug APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon --stacktrace
+          ./gradlew lintDebug testDebugUnitTest assembleDebug --no-daemon --stacktrace
 
-      - name: Ladda upp APK som artefakt
-        uses: actions/upload-artifact@v4
+      - name: Upload debug APK
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: sista-borgen-apk
+          name: sista-borgen-debug-apk-${{ github.run_id }}
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
-      - name: Byt namn på APK inför release
-        if: startsWith(github.ref, 'refs/tags/')
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk "SistaBorgen-${GITHUB_REF_NAME}.apk"
+  release:
+    name: Build signed release artifacts
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - name: Skapa GitHub Release med APK
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+      - name: Set up JDK 17
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
         with:
-          files: SistaBorgen-*.apk
-          generate_release_notes: true
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@d9c87d481d55275bb5441eef3fe0e46805f9ef70 # v3.5.0
+
+      - name: Install Android SDK components
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$sdk_root"
+          sdkmanager="$sdk_root/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$sdkmanager" ]]; then
+            sdkmanager="$(find "$sdk_root" -type f -name sdkmanager -perm -111 -print -quit 2>/dev/null)"
+          fi
+          test -x "$sdkmanager"
+          echo "Using sdkmanager at $sdkmanager"
+          set +e
+          yes | "$sdkmanager" --licenses >/dev/null 2>&1
+          license_status=${PIPESTATUS[1]}
+          set -e
+          test "$license_status" -eq 0
+          "$sdkmanager" "platforms;android-${ANDROID_API_LEVEL}" "build-tools;${ANDROID_BUILD_TOOLS}"
+
+      - name: Validate release tag and calculate version code
+        id: version
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+
+          tag = os.environ['TAG_NAME']
+          version = tag[1:] if tag.startswith('v') else ''
+          if not re.fullmatch(r'\d+(?:\.\d+){1,2}', version):
+              raise SystemExit('Release tags must use vMAJOR.MINOR or vMAJOR.MINOR.PATCH')
+
+          parts = [int(part) for part in version.split('.')]
+          major, minor = parts[0], parts[1]
+          patch = parts[2] if len(parts) == 3 else 0
+          version_code = major * 1_000_000 + minor * 1_000 + patch
+          if not 1 <= version_code <= 2_100_000_000:
+              raise SystemExit('The calculated Android versionCode is outside the supported range')
+
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+              output.write(f'version_name={version}\n')
+              output.write(f'version_code={version_code}\n')
+          PY
+
+      - name: Prepare release signing key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$ANDROID_KEYSTORE_BASE64"
+          test -n "$ANDROID_KEYSTORE_PASSWORD"
+          test -n "$ANDROID_KEY_ALIAS"
+          test -n "$ANDROID_KEY_PASSWORD"
+          keystore="$RUNNER_TEMP/sista-borgen-release.keystore"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          test -s "$keystore"
+          echo "ANDROID_KEYSTORE_PATH=$keystore" >> "$GITHUB_ENV"
+          echo "ANDROID_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_ALIAS=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
+
+      - name: Build signed release APK and App Bundle
+        working-directory: android
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease bundleRelease --no-daemon --stacktrace \
+            -PversionName="$VERSION_NAME" -PversionCode="$VERSION_CODE"
+
+      - name: Upload signed release artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sista-borgen-release-${{ github.ref_name }}
+          path: |
+            android/app/build/outputs/apk/release/app-release.apk
+            android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk "SistaBorgen-${VERSION_NAME}.apk"
+          gh release create "$GITHUB_REF_NAME" \
+            --verify-tag \
+            --title "Sista Borgen ${VERSION_NAME}" \
+            --generate-notes \
+            "SistaBorgen-${VERSION_NAME}.apk" \
+            android/app/build/outputs/bundle/release/app-release.aab

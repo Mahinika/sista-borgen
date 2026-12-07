@@ -15,5 +15,9 @@ captures/
 # Genereras automatiskt av Gradle-tasken copyGameAssets
 android/app/src/main/assets/index.html
 
+# Python
+__pycache__/
+*.py[cod]
+
 # Node (om du lägger till verktyg senare)
 node_modules/

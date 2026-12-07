@@ -1,0 +1,12 @@
+{
+  "name": "sista-borgen",
+  "private": true,
+  "description": "HTML5 game source and deterministic checks for Sista Borgen",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check game-logic.js && python3 tools/check_embedded_js.py index.html && npm test"
+  }
+}

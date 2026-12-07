@@ -2,6 +2,21 @@ plugins {
     id 'com.android.application'
 }
 
+def propertyOrEnvironment = { propertyName, environmentName, fallback ->
+    def value = project.findProperty(propertyName)
+    if (value == null) value = System.getenv(environmentName)
+    return value ?: fallback
+}
+
+def versionNameValue = propertyOrEnvironment('versionName', 'VERSION_NAME', '1.0').toString()
+def versionCodeValue = propertyOrEnvironment('versionCode', 'VERSION_CODE', '1').toString().toInteger()
+def releaseStoreFile = System.getenv('ANDROID_KEYSTORE_PATH')
+def releaseStorePassword = System.getenv('ANDROID_KEYSTORE_PASSWORD')
+def releaseKeyAlias = System.getenv('ANDROID_KEY_ALIAS')
+def releaseKeyPassword = System.getenv('ANDROID_KEY_PASSWORD')
+def hasReleaseSigning = [releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword]
+        .every { it != null && !it.toString().trim().isEmpty() }
+
 android {
     namespace 'com.sistaborgen.game'
     compileSdk 34
@@ -10,14 +25,27 @@ android {
         applicationId "com.sistaborgen.game"
         minSdk 26
         targetSdk 34
-        versionCode 1
-        versionName "1.0"
+        versionCode versionCodeValue
+        versionName versionNameValue
+    }
+
+    signingConfigs {
+        release {
+            if (hasReleaseSigning) {
+                storeFile project.file(releaseStoreFile)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
         release {
             minifyEnabled false
-            // Signering läggs till vid publicering – se README
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 
@@ -30,6 +58,9 @@ android {
 // Håll spelet i roten som enda källa: kopiera till assets inför varje bygge
 tasks.register('copyGameAssets', Copy) {
     from "${rootDir}/../index.html"
+    from "${rootDir}/../game-logic.js"
     into "${projectDir}/src/main/assets"
 }
-preBuild.dependsOn copyGameAssets
+tasks.named('preBuild').configure {
+    dependsOn 'copyGameAssets'
+}
