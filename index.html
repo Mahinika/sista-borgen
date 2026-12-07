@@ -1,0 +1,999 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Sista Borgen</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; overflow: hidden;
+    background: #0d0a07;
+    font-family: 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif;
+    touch-action: none;
+    user-select: none; -webkit-user-select: none;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #app {
+    position: relative;
+    width: min(100vw, 60dvh);
+    height: min(166.67vw, 100dvh);
+    max-width: 100vw; max-height: 100dvh;
+    overflow: hidden;
+    background: #1a140e;
+  }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+  /* ---------- HUD ---------- */
+  #hud {
+    position: absolute; top: 0; left: 0; right: 0;
+    pointer-events: none; z-index: 5;
+    padding: 8px 10px 6px;
+    background: linear-gradient(180deg, rgba(10,7,4,.88) 0%, rgba(10,7,4,.55) 70%, transparent 100%);
+  }
+  .hudrow {
+    display: flex; justify-content: space-between; align-items: center;
+    color: #f0e2c4; font-size: 13px; font-weight: bold;
+    text-shadow: 0 1px 2px #000;
+    gap: 6px;
+  }
+  .hudrow span { white-space: nowrap; }
+  #lblGold { color: #f0c04a; }
+  #lblStones { color: #b8c4d4; }
+  .hpwrap {
+    position: relative; height: 14px; margin-top: 6px;
+    background: #241a10; border: 2px solid #0a0705; border-radius: 7px;
+    overflow: hidden;
+  }
+  #hpFill {
+    height: 100%; width: 100%;
+    background: linear-gradient(180deg, #7ede62, #3f9c33);
+    transition: width .15s linear;
+  }
+  #lblHp {
+    position: absolute; inset: 0; text-align: center;
+    font-size: 10px; font-weight: bold; color: #fff;
+    text-shadow: 0 1px 2px #000; line-height: 10px; padding-top: 0;
+  }
+
+  /* ---------- Butik (under körning) ---------- */
+  #shop {
+    position: absolute; bottom: 0; left: 0; right: 0; z-index: 5;
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px;
+    padding: 6px 5px calc(8px + env(safe-area-inset-bottom));
+    background: linear-gradient(0deg, rgba(8,6,3,.95) 60%, rgba(8,6,3,.6) 90%, transparent 100%);
+  }
+  .upg {
+    appearance: none; border: 2px solid #3a2a15; border-radius: 7px;
+    background: linear-gradient(180deg, #6b4c2a, #553a1f);
+    color: #f5e6c8; padding: 5px 2px 4px; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; gap: 1px;
+    font-family: inherit; min-height: 52px; justify-content: center;
+  }
+  .upg:active { transform: scale(.95); }
+  .upg .un { font-size: 9.5px; font-weight: bold; line-height: 1.1; text-align: center; }
+  .upg .ul { font-size: 8.5px; color: #cdb891; }
+  .upg .uc { font-size: 10px; font-weight: bold; color: #f0c04a; }
+  .upg.off { opacity: .45; }
+  .upg.max .uc { color: #8fdc7a; }
+
+  /* ---------- Skärmar ---------- */
+  .screen {
+    position: absolute; inset: 0; z-index: 10;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 20px 18px;
+    background: radial-gradient(ellipse at 50% 30%, rgba(58,40,22,.96) 0%, rgba(20,14,8,.97) 75%);
+    color: #f0e2c4; overflow-y: auto;
+  }
+  .hidden { display: none !important; }
+  .screen h1 {
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: clamp(34px, 9vw, 52px); margin: 0 0 6px;
+    color: #f0c04a; letter-spacing: 3px; line-height: 1;
+    text-shadow: 0 3px 0 #5a3a12, 0 6px 14px #000;
+  }
+  .screen h2 {
+    font-family: Georgia, serif; font-size: 30px; margin: 0 0 8px;
+    color: #e06a4a; text-shadow: 0 3px 10px #000;
+  }
+  .screen h3 {
+    font-family: Georgia, serif; font-size: 15px; margin: 14px 0 6px;
+    color: #d8c49a; letter-spacing: 1px;
+  }
+  .tag { font-size: 14px; color: #d8c49a; margin: 4px 0 10px; max-width: 340px; }
+  .how {
+    font-size: 12.5px; line-height: 1.7;
+    color: #c9b68f; background: rgba(0,0,0,.35);
+    border: 1px solid #4a3a22; border-radius: 10px;
+    padding: 10px 14px; margin: 4px 0 12px; max-width: 340px;
+  }
+  .bigbtn {
+    appearance: none; cursor: pointer; font-family: Georgia, serif;
+    font-size: 18px; font-weight: bold; letter-spacing: 1px;
+    color: #1e150a; background: linear-gradient(180deg, #f5d477, #d9a83c);
+    border: 3px solid #7a5a1e; border-radius: 12px;
+    padding: 13px 30px; margin-top: 6px;
+    box-shadow: 0 4px 0 #6b4c1a, 0 8px 18px #000;
+  }
+  .bigbtn:active { transform: translateY(3px); box-shadow: 0 1px 0 #6b4c1a; }
+  .bestline { font-size: 13px; color: #a89878; margin-top: 12px; }
+
+  /* ---------- Dödsskärm ---------- */
+  #over { justify-content: flex-start; padding-top: 16px; }
+  .stats {
+    font-size: 13px; line-height: 1.65; color: #e8d9b8;
+    background: rgba(0,0,0,.4); border: 1px solid #4a3a22;
+    border-radius: 10px; padding: 8px 16px; margin-bottom: 4px;
+    min-width: 240px;
+  }
+  .stonesEarn {
+    font-size: 15px; font-weight: bold; color: #b8c4d4; margin: 6px 0 0;
+  }
+  .stonesEarn b { color: #fff; font-size: 18px; }
+  #metaList {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+    width: 100%; max-width: 440px;
+    max-height: 44dvh; overflow-y: auto; padding: 2px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .mi {
+    background: rgba(0,0,0,.42); border: 1px solid #4a3a22;
+    border-radius: 9px; padding: 6px 7px; text-align: left;
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .mi-top { display: flex; justify-content: space-between; align-items: baseline; gap: 4px; }
+  .mi-n { font-size: 11.5px; font-weight: bold; color: #f0e2c4; }
+  .mi-l { font-size: 9.5px; color: #a89878; white-space: nowrap; }
+  .mi-d { font-size: 9.5px; color: #c9b68f; line-height: 1.3; min-height: 22px; }
+  .mi-b {
+    appearance: none; cursor: pointer; font-family: inherit;
+    font-size: 10.5px; font-weight: bold; margin-top: 3px;
+    padding: 5px 4px; border-radius: 6px;
+    border: 2px solid #3a4a5a;
+    background: linear-gradient(180deg, #4a6a8a, #35506a);
+    color: #eaf2fa;
+  }
+  .mi-b:active { transform: scale(.96); }
+  .mi-b.too { opacity: .45; }
+  .mi-b.done { background: linear-gradient(180deg, #3f7a3a, #2d5c29); border-color: #2a4a26; }
+  .btnrow { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; justify-content: center; }
+  .midbtn {
+    appearance: none; cursor: pointer; font-family: Georgia, serif;
+    font-size: 15px; font-weight: bold;
+    color: #1e150a; background: linear-gradient(180deg, #f5d477, #d9a83c);
+    border: 3px solid #7a5a1e; border-radius: 10px;
+    padding: 10px 20px; box-shadow: 0 3px 0 #6b4c1a;
+  }
+  .midbtn:active { transform: translateY(2px); box-shadow: 0 1px 0 #6b4c1a; }
+  .midbtn.ghost {
+    background: linear-gradient(180deg, #6b4c2a, #553a1f);
+    color: #f0e2c4; border-color: #3a2a15; box-shadow: 0 3px 0 #2a1d0f;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="game"></canvas>
+
+  <div id="hud" class="hidden">
+    <div class="hudrow">
+      <span id="lblTime">00:00</span>
+      <span id="lblWave">Våg 1</span>
+      <span id="lblGold">0 guld</span>
+      <span id="lblStones">0 stenar</span>
+    </div>
+    <div class="hpwrap">
+      <div id="hpFill"></div>
+      <span id="lblHp"></span>
+    </div>
+  </div>
+
+  <div id="shop" class="hidden"></div>
+
+  <div id="menu" class="screen">
+    <h1>SISTA<br>BORGEN</h1>
+    <p class="tag">Orkhärden stormar din borg. Överlev så länge du kan.</p>
+    <div class="how">
+      👉 Tryck på orkar för att skjuta pilar<br>
+      🛡️ Köp uppgraderingar med guld under striden<br>
+      💀 Efter nederlaget bygger du upp försvaret permanent med borgstenar
+    </div>
+    <button id="btnStart" class="bigbtn">Starta belägringen</button>
+    <div class="bestline" id="bestLine">Bästa tid: 00:00</div>
+  </div>
+
+  <div id="over" class="screen hidden">
+    <h2>Borgen föll!</h2>
+    <div class="stats" id="overStats"></div>
+    <p class="stonesEarn" id="overStones"></p>
+    <h3>BYGG UPP FÖRSVARET (PERMANENT)</h3>
+    <div id="metaList"></div>
+    <div class="btnrow">
+      <button id="btnAgain" class="midbtn">Ny belägring</button>
+      <button id="btnMenu" class="midbtn ghost">Meny</button>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* =========================================================
+   SISTA BORGEN – ett incrementellt medeltidsslotsspel
+   Överlev orkhärden så länge du kan. Döda orkar ger guld
+   (uppgraderingar i striden). Efter nederlaget får du
+   borgstenar som köper permanenta försvarsuppgraderingar.
+   ========================================================= */
+
+// ---------- Persistens (localStorage med minnesfallback) ----------
+const mem = {};
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return mem[k] ?? null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) { mem[k] = v; } }
+};
+const META_KEY = 'sb_meta_v1';
+
+let meta = { stones: 0, best: 0, lvls: {} };
+(function loadMeta() {
+  try {
+    const raw = store.get(META_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      meta = {
+        stones: p.stones | 0,
+        best: +p.best || 0,
+        lvls: (p.lvls && typeof p.lvls === 'object') ? p.lvls : {}
+      };
+    }
+  } catch (e) { /* kör vidare med standard */ }
+})();
+function saveMeta() { try { store.set(META_KEY, JSON.stringify(meta)); } catch (e) {} }
+function mLvl(id) { return meta.lvls[id] || 0; }
+
+// ---------- Canvas ----------
+const W = 480, H = 800;
+const WALL_TOP = 300, WALL_X = 100, GROUND = 712;
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const dpr = Math.min(2, window.devicePixelRatio || 1);
+canvas.width = W * dpr;
+canvas.height = H * dpr;
+ctx.scale(dpr, dpr);
+
+// ---------- UI-referenser ----------
+const el = id => document.getElementById(id);
+const hud = el('hud'), shopEl = el('shop'), menuEl = el('menu'), overEl = el('over');
+const lblTime = el('lblTime'), lblWave = el('lblWave'), lblGold = el('lblGold'),
+      lblStones = el('lblStones'), hpFill = el('hpFill'), lblHp = el('lblHp');
+
+// ---------- Ljud ----------
+let actx = null, audioOk = false;
+function sfx(f, dur = 0.06, type = 'square', vol = 0.03, to = null) {
+  if (!audioOk) return;
+  try {
+    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === 'suspended') actx.resume();
+    const o = actx.createOscillator(), g = actx.createGain(), t0 = actx.currentTime;
+    o.type = type;
+    o.frequency.setValueAtTime(f, t0);
+    if (to) o.frequency.exponentialRampToValueAtTime(Math.max(1, to), t0 + dur);
+    g.gain.setValueAtTime(vol, t0);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g); g.connect(actx.destination);
+    o.start(t0); o.stop(t0 + dur + 0.02);
+  } catch (e) {}
+}
+function unlockAudio() {
+  audioOk = true;
+  try {
+    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === 'suspended') actx.resume();
+  } catch (e) {}
+}
+
+// ---------- Uppgraderingsdefinitioner ----------
+const RUN_UPS = [
+  { id: 'dmg',   n: 'Pilskada',      c: l => Math.ceil(15 * Math.pow(1.22, l)), max: 30 },
+  { id: 'rate',  n: 'Båghastighet',  c: l => Math.ceil(30 * Math.pow(1.28, l)), max: 15 },
+  { id: 'multi', n: 'Dubbelpilar',   c: l => Math.ceil(80 * Math.pow(1.90, l)), max: 3 },
+  { id: 'wall',  n: 'Murverk',       c: l => Math.ceil(35 * Math.pow(1.30, l)), max: 25 },
+  { id: 'gold',  n: 'Guldämbete',    c: l => Math.ceil(40 * Math.pow(1.33, l)), max: 15 }
+];
+
+const META_UPS = [
+  { id: 'm_wall',  n: 'Tjockare mur',        d: '+150 murpoäng',            c: l => Math.ceil(5 * Math.pow(1.65, l)),  max: 25 },
+  { id: 'm_regen', n: 'Snabb reparation',    d: '+0,6 muråterställning/s',  c: l => Math.ceil(4 * Math.pow(1.60, l)),  max: 25 },
+  { id: 'm_dmg',   n: 'Erfarna bågskytter',  d: '+2 permanent pils skada',  c: l => Math.ceil(6 * Math.pow(1.75, l)),  max: 20 },
+  { id: 'm_rate',  n: 'Tränade händer',      d: '6 % snabbare skott',       c: l => Math.ceil(6 * Math.pow(1.75, l)),  max: 20 },
+  { id: 'm_gold',  n: 'Skatteindrivare',     d: '+10 % guld',               c: l => Math.ceil(5 * Math.pow(1.60, l)),  max: 20 },
+  { id: 'm_start', n: 'Krigskassa',          d: '+30 startguld',            c: l => Math.ceil(4 * Math.pow(1.55, l)),  max: 20 },
+  { id: 'u_cat',   n: 'Katapult',            d: 'Låser upp: sten slår ner var 6:e sekund', c: () => 25, max: 1 },
+  { id: 'u_mage',  n: 'Eldmagiker',          d: 'Låser upp: eldblixt var 9:e sekund',      c: () => 40, max: 1 }
+];
+
+// ---------- Speletillstånd ----------
+let state = 'menu'; // 'menu' | 'playing' | 'over'
+let run = null;
+let orcs = [], arrows = [], parts = [], floats = [], bolts = [];
+
+function maxWall() { return 300 + 130 * run.lvls.wall + 150 * mLvl('m_wall'); }
+function arrowDmg() { return 4 + 2 * run.lvls.dmg + 2 * mLvl('m_dmg'); }
+function fireInterval() {
+  const v = 0.95 * Math.pow(0.92, run.lvls.rate) * Math.pow(0.94, mLvl('m_rate'));
+  return Math.max(0.22, v);
+}
+function goldMult() { return (1 + 0.15 * run.lvls.gold) * (1 + 0.10 * mLvl('m_gold')); }
+function wallRegen() { return 1.5 + 0.6 * mLvl('m_regen'); }
+
+function resetRun() {
+  run = {
+    t: 0,
+    gold: mLvl('m_start') * 30,
+    kills: 0, bosses: 0, goldTotal: 0,
+    lvls: { dmg: 0, rate: 0, multi: 0, wall: 0, gold: 0 },
+    spawnCd: 1.4, fireCd: 0.4, tapCd: 0,
+    catCd: 6, mageCd: 9, bossAt: 150,
+    wallFlash: 0, wallMax: 300 + 150 * mLvl('m_wall')
+  };
+  run.wallMax = maxWall();
+  run.wallHp = run.wallMax;
+  orcs = []; arrows = []; parts = []; floats = []; bolts = [];
+}
+
+// ---------- Orkar ----------
+const TYPES = {
+  basic: { hp: 11,  spd: 26, dmg: 5,  gold: 3,  r: 16, col: '#5da63e' },
+  fast:  { hp: 7,   spd: 52, dmg: 3,  gold: 3,  r: 13, col: '#7ec850' },
+  brute: { hp: 40,  spd: 18, dmg: 11, gold: 9,  r: 22, col: '#3f7a2e' },
+  boss:  { hp: 240, spd: 14, dmg: 26, gold: 45, r: 34, col: '#8a2f2f' }
+};
+
+function pickType(t) {
+  const r = Math.random();
+  if (t >= 100) { if (r < 0.42) return 'basic'; if (r < 0.75) return 'fast'; return 'brute'; }
+  if (t >= 60)  { if (r < 0.60) return 'basic'; if (r < 0.85) return 'fast'; return 'brute'; }
+  if (t >= 35)  { return r < 0.70 ? 'basic' : 'fast'; }
+  return 'basic';
+}
+
+function spawnOrc(type) {
+  if (orcs.length > 80) return;
+  const def = TYPES[type];
+  const mult = 1 + run.t / 45 * 0.5;
+  const hp = Math.ceil(def.hp * mult);
+  orcs.push({
+    type,
+    x: W + 25 + Math.random() * 45,
+    y: GROUND - 4 - Math.random() * 44,
+    hp, maxHp: hp,
+    spd: def.spd * (0.9 + Math.random() * 0.2),
+    dmg: def.dmg, gold: def.gold, r: def.r, col: def.col,
+    atkCd: 0.6 + Math.random() * 0.5,
+    phase: Math.random() * 10, flash: 0, swing: 0
+  });
+}
+
+// ---------- Effekter ----------
+function floatTxt(x, y, txt, col) {
+  floats.push({ x, y, txt, col, life: 1 });
+}
+function burst(x, y, col, n = 8) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, s = 40 + Math.random() * 110;
+    parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 30, life: 0.5 + Math.random() * 0.3, col });
+  }
+}
+
+// ---------- Uppskjutning ----------
+const TOWER = { x: WALL_X - 18, y: WALL_TOP - 52 };
+function fireAt(target) {
+  if (!target) return;
+  const d = Math.hypot(target.x - TOWER.x, (target.y - 20) - TOWER.y) || 1;
+  const S = 470;
+  arrows.push({
+    x: TOWER.x, y: TOWER.y,
+    vx: (target.x - TOWER.x) / d * S,
+    vy: ((target.y - 20) - TOWER.y) / d * S,
+    dmg: arrowDmg(), target, life: 0
+  });
+}
+function autoFire() {
+  const alive = orcs.filter(o => o.hp > 0).sort((a, b) => a.x - b.x);
+  if (!alive.length) return;
+  const n = Math.min(alive.length, 1 + run.lvls.multi);
+  for (let i = 0; i < n; i++) fireAt(alive[i]);
+  run.fireCd = fireInterval();
+}
+
+function shootAtPoint(px, py) {
+  if (run.tapCd > 0) return;
+  let best = null, bestD = Infinity;
+  for (const o of orcs) {
+    if (o.hp <= 0) continue;
+    const d = Math.hypot(o.x - px, (o.y - 18) - py);
+    if (d < bestD) { bestD = d; best = o; }
+  }
+  if (!best) return;
+  if (bestD > 55) return; // peka nära en ork för att skjuta
+  fireAt(best);
+  run.tapCd = 0.28;
+}
+
+// ---------- Inköp ----------
+function buyRun(u) {
+  if (state !== 'playing') return;
+  const lvl = run.lvls[u.id];
+  if (lvl >= u.max) return;
+  const cost = u.c(lvl);
+  if (run.gold < cost) return;
+  run.gold -= cost;
+  run.lvls[u.id]++;
+  if (u.id === 'wall') {
+    const oldMax = run.wallMax;
+    run.wallMax = maxWall();
+    run.wallHp = Math.min(run.wallMax, run.wallHp + (run.wallMax - oldMax) + 65);
+  }
+  sfx(760, 0.07, 'square', 0.035);
+  updateHUD(true);
+}
+
+function buyMeta(u) {
+  const lvl = mLvl(u.id);
+  if (lvl >= u.max) return;
+  const cost = u.c(lvl);
+  if (meta.stones < cost) return;
+  meta.stones -= cost;
+  meta.lvls[u.id] = lvl + 1;
+  saveMeta();
+  sfx(880, 0.09, 'square', 0.04, 1320);
+  renderMetaList();
+  el('overStones').innerHTML = 'Du har <b>' + meta.stones + '</b> borgstenar';
+}
+
+// ---------- Meny / död ----------
+function fmtTime(s) {
+  const m = Math.floor(s / 60), r = Math.floor(s % 60);
+  return String(m).padStart(2, '0') + ':' + String(r).padStart(2, '0');
+}
+
+function startRun() {
+  unlockAudio();
+  resetRun();
+  state = 'playing';
+  menuEl.classList.add('hidden');
+  overEl.classList.add('hidden');
+  hud.classList.remove('hidden');
+  shopEl.classList.remove('hidden');
+  updateHUD(true);
+}
+
+function showMenu() {
+  state = 'menu';
+  resetRun();
+  menuEl.classList.remove('hidden');
+  overEl.classList.add('hidden');
+  hud.classList.add('hidden');
+  shopEl.classList.add('hidden');
+  el('bestLine').textContent = 'Bästa tid: ' + fmtTime(meta.best) +
+    (meta.stones > 0 ? '  ·  Borgstenar: ' + meta.stones : '');
+}
+
+function die() {
+  state = 'over';
+  const wave = Math.floor(run.t / 20) + 1;
+  const stones = wave + 2 * run.bosses;
+  meta.stones += stones;
+  if (run.t > meta.best) meta.best = run.t;
+  saveMeta();
+  sfx(320, 0.55, 'sawtooth', 0.05, 60);
+
+  el('overStats').innerHTML =
+    'Överlevd tid: <b>' + fmtTime(run.t) + '</b><br>' +
+    'Våg: <b>' + wave + '</b><br>' +
+    'Orkar dödade: <b>' + run.kills + '</b> (varav ' + run.bosses + ' bosser)<br>' +
+    'Guld insamlat: <b>' + run.goldTotal + '</b>';
+  el('overStones').innerHTML = 'Du får <b>+' + stones + '</b> borgstenar &nbsp;·&nbsp; Du har <b>' + meta.stones + '</b> totalt';
+  renderMetaList();
+  hud.classList.add('hidden');
+  shopEl.classList.add('hidden');
+  overEl.classList.remove('hidden');
+}
+
+function renderMetaList() {
+  const list = el('metaList');
+  list.innerHTML = '';
+  for (const u of META_UPS) {
+    const lvl = mLvl(u.id);
+    const maxed = lvl >= u.max;
+    const cost = maxed ? 0 : u.c(lvl);
+    const div = document.createElement('div');
+    div.className = 'mi';
+    div.innerHTML =
+      '<div class="mi-top"><span class="mi-n">' + u.n + '</span>' +
+      '<span class="mi-l">' + (u.max === 1 ? (maxed ? '✓' : 'låst') : 'nivå ' + lvl + '/' + u.max) + '</span></div>' +
+      '<div class="mi-d">' + u.d + '</div>';
+    const btn = document.createElement('button');
+    btn.className = 'mi-b' + (maxed ? ' done' : (meta.stones < cost ? ' too' : ''));
+    btn.textContent = maxed ? 'MAX' : ('Köp · ' + cost + ' stenar');
+    btn.onclick = () => buyMeta(u);
+    div.appendChild(btn);
+    list.appendChild(div);
+  }
+}
+
+// ---------- Uppdatering ----------
+function update(dt) {
+  run.t += dt;
+  run.wallFlash = Math.max(0, run.wallFlash - dt);
+  run.tapCd = Math.max(0, run.tapCd - dt);
+
+  // muråterställning
+  run.wallHp = Math.min(run.wallMax, run.wallHp + wallRegen() * dt);
+  if (run.wallHp <= 0) { run.wallHp = 0; die(); return; }
+
+  // spawner
+  run.spawnCd -= dt;
+  if (run.spawnCd <= 0) {
+    spawnOrc(pickType(run.t));
+    const base = Math.max(0.45, 2.0 - run.t * 0.012);
+    run.spawnCd = base * (0.8 + Math.random() * 0.4);
+  }
+  if (run.t >= run.bossAt) {
+    spawnOrc('boss');
+    run.bossAt = run.t + 110;
+    floatTxt(W - 90, 200, 'BOSS!', '#ff6a4a');
+    sfx(140, 0.3, 'sawtooth', 0.05, 90);
+  }
+
+  // automatiskt skott
+  run.fireCd -= dt;
+  if (run.fireCd <= 0) autoFire();
+
+  // katapult & eldmagiker
+  if (mLvl('u_cat') >= 1) {
+    run.catCd -= dt;
+    if (run.catCd <= 0) {
+      run.catCd = 6;
+      const alive = orcs.filter(o => o.hp > 0);
+      if (alive.length) {
+        alive.sort((a, b) => a.x - b.x);
+        const c = alive[0];
+        for (const o of alive) if (Math.hypot(o.x - c.x, o.y - c.y) < 75) damageOrc(o, 22);
+        burst(c.x, c.y, '#b0a090', 14);
+        floatTxt(c.x, c.y - 30, 'KATAPULT', '#e8d9b8');
+        sfx(110, 0.15, 'sawtooth', 0.045, 55);
+      }
+    }
+  }
+  if (mLvl('u_mage') >= 1) {
+    run.mageCd -= dt;
+    if (run.mageCd <= 0) {
+      run.mageCd = 9;
+      const alive = orcs.filter(o => o.hp > 0);
+      if (alive.length) {
+        let strongest = alive[0];
+        for (const o of alive) if (o.hp > strongest.hp) strongest = o;
+        damageOrc(strongest, 55);
+        bolts.push({ x1: TOWER.x, y1: TOWER.y, x2: strongest.x, y2: strongest.y - 18, life: 0.18 });
+        floatTxt(strongest.x, strongest.y - 44, 'ELD!', '#9adcff');
+        sfx(950, 0.12, 'sawtooth', 0.04, 300);
+      }
+    }
+  }
+
+  // orkar
+  for (let i = orcs.length - 1; i >= 0; i--) {
+    const o = orcs[i];
+    o.flash = Math.max(0, o.flash - dt);
+    o.swing = Math.max(0, o.swing - dt);
+    o.phase += o.spd * dt * 0.15;
+    const stopX = WALL_X + o.r * 0.55 + 3;
+    if (o.x <= stopX) {
+      o.x = stopX;
+      o.atkCd -= dt;
+      if (o.atkCd <= 0) {
+        o.atkCd = 1.1;
+        o.swing = 0.22;
+        run.wallHp -= o.dmg;
+        run.wallFlash = 0.15;
+        sfx(85, 0.09, 'sawtooth', 0.05, 55);
+        if (run.wallHp <= 0) { run.wallHp = 0; die(); return; }
+      }
+    } else {
+      o.x -= o.spd * dt;
+    }
+  }
+
+  // pilar
+  for (let i = arrows.length - 1; i >= 0; i--) {
+    const a = arrows[i];
+    a.life += dt;
+    const t = a.target;
+    if (t && t.hp > 0 && orcs.indexOf(t) !== -1) {
+      const dx = t.x - a.x, dy = (t.y - 18) - a.y;
+      const d = Math.hypot(dx, dy) || 1;
+      const S = 470;
+      a.vx = dx / d * S; a.vy = dy / d * S;
+      if (d < t.r + 7) {
+        damageOrc(t, a.dmg);
+        arrows.splice(i, 1);
+        continue;
+      }
+    }
+    a.x += a.vx * dt; a.y += a.vy * dt;
+    if (a.life > 3 || a.x > W + 40 || a.x < -40 || a.y > H + 40 || a.y < -40) arrows.splice(i, 1);
+  }
+
+  // partiklar
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const p = parts[i];
+    p.life -= dt;
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    p.vy += 260 * dt;
+    if (p.life <= 0) parts.splice(i, 1);
+  }
+  // text
+  for (let i = floats.length - 1; i >= 0; i--) {
+    const f = floats[i];
+    f.life -= dt * 1.1;
+    f.y -= 34 * dt;
+    if (f.life <= 0) floats.splice(i, 1);
+  }
+  // blixtar
+  for (let i = bolts.length - 1; i >= 0; i--) {
+    bolts[i].life -= dt;
+    if (bolts[i].life <= 0) bolts.splice(i, 1);
+  }
+}
+
+function damageOrc(o, dmg) {
+  if (o.hp <= 0) return;
+  o.hp -= dmg;
+  o.flash = 0.08;
+  if (o.hp <= 0) {
+    o.hp = 0;
+    const gain = Math.max(1, Math.ceil(o.gold * goldMult()));
+    run.gold += gain;
+    run.goldTotal += gain;
+    run.kills++;
+    if (o.type === 'boss') run.bosses++;
+    floatTxt(o.x, o.y - o.r - 12, '+' + gain, '#f0c04a');
+    burst(o.x, o.y - 18, o.col, o.type === 'boss' ? 22 : 8);
+    sfx(420 + Math.random() * 260, 0.05, 'square', 0.028);
+    const idx = orcs.indexOf(o);
+    if (idx !== -1) orcs.splice(idx, 1);
+  }
+}
+
+// ---------- Ritning ----------
+function draw() {
+  // himmel
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#1e1630');
+  sky.addColorStop(0.45, '#4a2a44');
+  sky.addColorStop(0.75, '#a05a42');
+  sky.addColorStop(1, '#c98850');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, W, H);
+
+  // måne
+  ctx.fillStyle = 'rgba(255,240,200,.85)';
+  ctx.beginPath(); ctx.arc(390, 110, 26, 0, 7); ctx.fill();
+  ctx.fillStyle = 'rgba(30,22,48,.9)';
+  ctx.beginPath(); ctx.arc(378, 103, 22, 0, 7); ctx.fill();
+
+  // bergen
+  ctx.fillStyle = '#2c2038';
+  ctx.beginPath();
+  ctx.moveTo(0, 560); ctx.lineTo(70, 430); ctx.lineTo(140, 540);
+  ctx.lineTo(230, 400); ctx.lineTo(320, 545); ctx.lineTo(400, 450);
+  ctx.lineTo(480, 560); ctx.lineTo(480, 640); ctx.lineTo(0, 640);
+  ctx.closePath(); ctx.fill();
+
+  // mark
+  const gr = ctx.createLinearGradient(0, 600, 0, H);
+  gr.addColorStop(0, '#4a3826');
+  gr.addColorStop(1, '#2a1f13');
+  ctx.fillStyle = gr;
+  ctx.fillRect(0, 612, W, H - 612);
+  ctx.strokeStyle = 'rgba(0,0,0,.25)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 8; i++) {
+    const y = 630 + i * 22;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y + 6); ctx.stroke();
+  }
+
+  drawCastle();
+  drawOrcs();
+  drawArrows();
+  drawBolts();
+  drawParts();
+  drawFloats();
+}
+
+function drawCastle() {
+  const hpFrac = run ? Math.max(0, run.wallHp / run.wallMax) : 1;
+
+  // keep (torn)
+  ctx.fillStyle = '#7d766a';
+  ctx.fillRect(6, 170, 64, WALL_TOP - 170 + 10);
+  ctx.strokeStyle = '#3c362e'; ctx.lineWidth = 2;
+  ctx.strokeRect(6, 170, 64, WALL_TOP - 170 + 10);
+  // krenelering på keep
+  ctx.fillStyle = '#8d8577';
+  for (let x = 6; x < 70; x += 21) ctx.fillRect(x, 154, 13, 18);
+
+  // mur
+  ctx.fillStyle = '#8d8577';
+  ctx.fillRect(0, WALL_TOP, WALL_X, GROUND - WALL_TOP);
+  ctx.strokeStyle = '#3c362e'; ctx.lineWidth = 2;
+  ctx.strokeRect(-2, WALL_TOP, WALL_X + 4, GROUND - WALL_TOP);
+  // stenar
+  ctx.strokeStyle = 'rgba(60,54,46,.55)'; ctx.lineWidth = 1;
+  for (let y = WALL_TOP + 18; y < GROUND; y += 20) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(WALL_X, y); ctx.stroke();
+    const off = ((y / 20) | 0) % 2 ? 16 : 40;
+    for (let x = off; x < WALL_X; x += 32) {
+      ctx.beginPath(); ctx.moveTo(x, y - 18); ctx.lineTo(x, y); ctx.stroke();
+    }
+  }
+  // krenelering på muren
+  ctx.fillStyle = '#9a9284';
+  for (let x = 0; x < WALL_X; x += 34) ctx.fillRect(x, WALL_TOP - 17, 22, 17);
+
+  // port
+  ctx.fillStyle = '#3a2a18';
+  ctx.beginPath();
+  ctx.moveTo(WALL_X - 34, GROUND);
+  ctx.lineTo(WALL_X - 34, GROUND - 44);
+  ctx.arc(WALL_X - 17, GROUND - 44, 17, Math.PI, 0);
+  ctx.lineTo(WALL_X, GROUND);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#20150a'; ctx.lineWidth = 2; ctx.stroke();
+
+  // skador i muren
+  if (hpFrac < 0.65) {
+    ctx.strokeStyle = 'rgba(30,24,16,.8)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(30, WALL_TOP + 30); ctx.lineTo(48, WALL_TOP + 70);
+    ctx.lineTo(38, WALL_TOP + 110); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(70, WALL_TOP + 90); ctx.lineTo(56, WALL_TOP + 150); ctx.stroke();
+  }
+  if (hpFrac < 0.35) {
+    ctx.beginPath(); ctx.moveTo(14, WALL_TOP + 130); ctx.lineTo(40, WALL_TOP + 200);
+    ctx.lineTo(26, WALL_TOP + 260); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(84, WALL_TOP + 40); ctx.lineTo(66, WALL_TOP + 120); ctx.stroke();
+  }
+
+  // röd blixt vid träff
+  if (run && run.wallFlash > 0) {
+    ctx.fillStyle = 'rgba(220,40,30,' + (run.wallFlash * 2.2) + ')';
+    ctx.fillRect(0, WALL_TOP, WALL_X, GROUND - WALL_TOP);
+  }
+
+  // fana
+  ctx.strokeStyle = '#2a1f12'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(38, 154); ctx.lineTo(38, 110); ctx.stroke();
+  ctx.fillStyle = '#b03030';
+  ctx.beginPath();
+  ctx.moveTo(38, 112); ctx.lineTo(72, 120); ctx.lineTo(38, 132);
+  ctx.closePath(); ctx.fill();
+
+  // bågskytt
+  const ax = TOWER.x, ay = TOWER.y;
+  ctx.fillStyle = '#c9a86a';
+  ctx.beginPath(); ctx.arc(ax, ay - 8, 7, 0, 7); ctx.fill();       // huvud
+  ctx.fillStyle = '#35506a';
+  ctx.fillRect(ax - 6, ay - 2, 12, 16);                            // kropp
+  ctx.strokeStyle = '#6b4c2a'; ctx.lineWidth = 3;
+  const pulling = run && run.fireCd < 0.25;
+  ctx.beginPath();                            // båge
+  ctx.arc(ax + 8, ay + 4, 13, -1.2, 1.2);
+  ctx.stroke();
+  ctx.strokeStyle = '#e8e0d0'; ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(ax + 12, ay - 5);
+  ctx.lineTo(ax + (pulling ? 4 : 12), ay + 4);
+  ctx.lineTo(ax + 12, ay + 13);
+  ctx.stroke();
+}
+
+function drawOrcs() {
+  for (const o of orcs) {
+    const bob = Math.sin(o.phase) * 2;
+    const x = o.x, y = o.y + bob;
+    ctx.save();
+    // skugga
+    ctx.fillStyle = 'rgba(0,0,0,.3)';
+    ctx.beginPath(); ctx.ellipse(o.x, o.y + 2, o.r * 0.8, 4, 0, 0, 7); ctx.fill();
+
+    // ben
+    const legSw = Math.sin(o.phase) * 5;
+    ctx.strokeStyle = '#2e4a1e'; ctx.lineWidth = Math.max(3, o.r * 0.28);
+    ctx.beginPath(); ctx.moveTo(x - 4, y - o.r * 0.4); ctx.lineTo(x - 6 + legSw, y); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x + 4, y - o.r * 0.4); ctx.lineTo(x + 6 - legSw, y); ctx.stroke();
+
+    // kropp
+    ctx.fillStyle = o.flash > 0 ? '#ffffff' : o.col;
+    ctx.beginPath(); ctx.arc(x, y - o.r * 0.85, o.r * 0.85, 0, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,.4)'; ctx.lineWidth = 1.5; ctx.stroke();
+
+    // huvud (vänster, mot borgen)
+    const hx = x - o.r * 0.75, hy = y - o.r * 1.55;
+    ctx.fillStyle = o.flash > 0 ? '#ffffff' : o.col;
+    ctx.beginPath(); ctx.arc(hx, hy, o.r * 0.5, 0, 7); ctx.fill();
+    ctx.stroke();
+    // öga
+    ctx.fillStyle = o.type === 'boss' ? '#ffd23a' : '#ffe83a';
+    ctx.beginPath(); ctx.arc(hx - 3, hy - 2, Math.max(1.5, o.r * 0.1), 0, 7); ctx.fill();
+    // underbett / hörn
+    ctx.fillStyle = '#f0e8d0';
+    ctx.beginPath();
+    ctx.moveTo(hx - o.r * 0.4, hy + o.r * 0.25);
+    ctx.lineTo(hx - o.r * 0.28, hy + o.r * 0.55);
+    ctx.lineTo(hx - o.r * 0.18, hy + o.r * 0.28);
+    ctx.closePath(); ctx.fill();
+
+    // klubba
+    const swing = o.swing > 0 ? (0.22 - o.swing) / 0.22 : 0;
+    const ang = -0.7 + swing * 1.6;
+    ctx.strokeStyle = '#5a3a1a'; ctx.lineWidth = Math.max(3, o.r * 0.22);
+    ctx.beginPath();
+    ctx.moveTo(x + 2, y - o.r);
+    ctx.lineTo(x + 2 + Math.cos(ang) * o.r * 1.2, y - o.r + Math.sin(ang) * o.r * 1.2);
+    ctx.stroke();
+    ctx.fillStyle = '#6b4c2a';
+    ctx.beginPath();
+    ctx.arc(x + 2 + Math.cos(ang) * o.r * 1.2, y - o.r + Math.sin(ang) * o.r * 1.2, o.r * 0.3, 0, 7);
+    ctx.fill();
+
+    // hp-pinn
+    if (o.hp < o.maxHp) {
+      const bw = o.r * 2;
+      ctx.fillStyle = 'rgba(0,0,0,.6)';
+      ctx.fillRect(x - bw / 2, y - o.r * 2.3 - 10, bw, 5);
+      ctx.fillStyle = o.type === 'boss' ? '#e05a3a' : '#7ede62';
+      ctx.fillRect(x - bw / 2, y - o.r * 2.3 - 10, bw * Math.max(0, o.hp / o.maxHp), 5);
+    }
+    ctx.restore();
+  }
+}
+
+function drawArrows() {
+  ctx.strokeStyle = '#e8dcc0'; ctx.lineWidth = 2;
+  for (const a of arrows) {
+    const ang = Math.atan2(a.vy, a.vx);
+    ctx.save();
+    ctx.translate(a.x, a.y); ctx.rotate(ang);
+    ctx.beginPath(); ctx.moveTo(-10, 0); ctx.lineTo(8, 0); ctx.stroke();
+    ctx.fillStyle = '#c9c0b0';
+    ctx.beginPath(); ctx.moveTo(8, 0); ctx.lineTo(3, -3); ctx.lineTo(3, 3); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#8a6a3a';
+    ctx.beginPath(); ctx.moveTo(-10, 0); ctx.lineTo(-14, -3); ctx.moveTo(-10, 0); ctx.lineTo(-14, 3); ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawBolts() {
+  for (const b of bolts) {
+    ctx.strokeStyle = 'rgba(150,220,255,' + Math.min(1, b.life * 6) + ')';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(b.x1, b.y1);
+    const segs = 5;
+    for (let i = 1; i <= segs; i++) {
+      const t = i / segs;
+      const nx = b.x1 + (b.x2 - b.x1) * t + (i < segs ? (Math.random() - 0.5) * 26 : 0);
+      const ny = b.y1 + (b.y2 - b.y1) * t + (i < segs ? (Math.random() - 0.5) * 26 : 0);
+      ctx.lineTo(nx, ny);
+    }
+    ctx.stroke();
+  }
+}
+
+function drawParts() {
+  for (const p of parts) {
+    ctx.globalAlpha = Math.max(0, Math.min(1, p.life * 2));
+    ctx.fillStyle = p.col;
+    ctx.fillRect(p.x - 2, p.y - 2, 4, 4);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawFloats() {
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 15px Trebuchet MS, sans-serif';
+  for (const f of floats) {
+    ctx.globalAlpha = Math.max(0, Math.min(1, f.life));
+    ctx.fillStyle = '#000';
+    ctx.fillText(f.txt, f.x + 1, f.y + 1);
+    ctx.fillStyle = f.col;
+    ctx.fillText(f.txt, f.x, f.y);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ---------- HUD ----------
+let hudTick = 0;
+function updateHUD(force) {
+  hudTick++;
+  if (!force && hudTick % 3 !== 0) return;
+  if (state !== 'playing') return;
+
+  lblTime.textContent = fmtTime(run.t);
+  lblWave.textContent = 'Våg ' + (Math.floor(run.t / 20) + 1);
+  lblGold.textContent = run.gold + ' guld';
+  lblStones.textContent = meta.stones + ' stenar';
+
+  const frac = Math.max(0, run.wallHp / run.wallMax);
+  hpFill.style.width = (frac * 100).toFixed(1) + '%';
+  hpFill.style.background = frac > 0.55
+    ? 'linear-gradient(180deg,#7ede62,#3f9c33)'
+    : frac > 0.25
+      ? 'linear-gradient(180deg,#e8c94a,#b09a2a)'
+      : 'linear-gradient(180deg,#e05a3a,#a03020)';
+  lblHp.textContent = Math.ceil(run.wallHp) + ' / ' + run.wallMax;
+
+  // butiksknappar
+  for (const u of RUN_UPS) {
+    const btn = document.getElementById('up_' + u.id);
+    if (!btn) continue;
+    const lvl = run.lvls[u.id];
+    const maxed = lvl >= u.max;
+    const cost = maxed ? 0 : u.c(lvl);
+    btn.querySelector('.ul').textContent = u.max === 1 && lvl > 0 ? '✓' : 'nivå ' + lvl;
+    btn.querySelector('.uc').textContent = maxed ? 'MAX' : cost + ' ⚔';
+    btn.classList.toggle('max', maxed);
+    btn.classList.toggle('off', !maxed && run.gold < cost);
+  }
+}
+
+function buildShop() {
+  shopEl.innerHTML = '';
+  for (const u of RUN_UPS) {
+    const b = document.createElement('button');
+    b.className = 'upg off';
+    b.id = 'up_' + u.id;
+    b.innerHTML = '<span class="un">' + u.n + '</span><span class="ul">nivå 0</span><span class="uc">–</span>';
+    b.addEventListener('click', e => { e.stopPropagation(); buyRun(u); });
+    shopEl.appendChild(b);
+  }
+}
+
+// ---------- Inmatning ----------
+function evtPos(e) {
+  const r = canvas.getBoundingClientRect();
+  return {
+    x: (e.clientX - r.left) / r.width * W,
+    y: (e.clientY - r.top) / r.height * H
+  };
+}
+canvas.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  if (state !== 'playing') return;
+  const p = evtPos(e);
+  shootAtPoint(p.x, p.y);
+});
+
+el('btnStart').addEventListener('click', startRun);
+el('btnAgain').addEventListener('click', startRun);
+el('btnMenu').addEventListener('click', showMenu);
+
+// ---------- Loop ----------
+let last = 0;
+function frame(ts) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, last ? (ts - last) / 1000 : 0);
+  last = ts;
+  if (state === 'playing') update(dt);
+  draw();
+  if (state === 'playing') updateHUD(false);
+}
+document.addEventListener('visibilitychange', () => { last = 0; });
+
+// ---------- Start ----------
+buildShop();
+resetRun();
+showMenu();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

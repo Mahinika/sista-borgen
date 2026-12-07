@@ -1,0 +1,35 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.sistaborgen.game'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.sistaborgen.game"
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // Signering läggs till vid publicering – se README
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+}
+
+// Håll spelet i roten som enda källa: kopiera till assets inför varje bygge
+tasks.register('copyGameAssets', Copy) {
+    from "${rootDir}/../index.html"
+    into "${projectDir}/src/main/assets"
+}
+preBuild.dependsOn copyGameAssets

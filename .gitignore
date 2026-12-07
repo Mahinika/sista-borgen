@@ -1,0 +1,19 @@
+# Lägg till .DS_Store-m.m. om du kör på macOS
+.DS_Store
+Thumbs.db
+
+# Byggartefakter (Android/Gradle)
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Genereras automatiskt av Gradle-tasken copyGameAssets
+android/app/src/main/assets/index.html
+
+# Node (om du lägger till verktyg senare)
+node_modules/
