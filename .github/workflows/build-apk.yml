@@ -49,9 +49,13 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
+      - name: Byt namn på APK inför release
+        if: startsWith(github.ref, 'refs/tags/')
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk "SistaBorgen-${GITHUB_REF_NAME}.apk"
+
       - name: Skapa GitHub Release med APK
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: android/app/build/outputs/apk/debug/app-debug.apk
+          files: SistaBorgen-*.apk
           generate_release_notes: true
